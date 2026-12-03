@@ -22,6 +22,30 @@ local palettes = {
     highlight_high = "#524f67",
     none = "NONE",
   },
+  -- mimics nvim's built-in default (NvimDark*/NvimLight*) colors,
+  -- but spreads the hues across more syntax groups so it isn't all white
+  nvim = {
+    _nc = "#07080d", -- NvimDarkGrey1
+    base = "#14161b",
+    -- base = "NONE",
+    surface = "#14161b", -- NvimDarkGrey2
+    overlay = "#2c2e33", -- NvimDarkGrey3
+    muted = "#4f5258", -- NvimDarkGrey4
+    subtle = "#9b9ea4", -- NvimLightGrey4
+    text = "#e0e2ea", -- NvimLightGrey2
+    --love = "#ffc0b9", -- NvimLightRed
+    love = "#eb6f92",
+    gold = "#ffc0b9", -- NvimLightRed (constants/literals)
+    rose = "#8cf8f7", -- NvimLightCyan
+    pine = "#ffcaff", -- NvimLightMagenta
+    foam = "#a6dbff", -- NvimLightBlue
+    iris = "#d2c8ff", -- (extra) pastel lavender in the same style
+    leaf = "#b3f6c0", -- NvimLightGreen
+    highlight_low = "#1c1e23",
+    highlight_med = "#2c2e33",
+    highlight_high = "#4f5258",
+    none = "NONE",
+  },
   rosepine = {
     _nc = "#16141f",
     base = "#191724",
@@ -82,7 +106,82 @@ local options_groups = {
   h6 = "leaf",
 }
 
-local palette = palettes.main
+local default_palette = "main"
+local palette_name = default_palette
+local palette = palettes[palette_name]
+
+-- per-palette tweaks, so a palette can follow its source scheme's semantics
+-- without changing how the other palettes look
+local palette_overrides = {
+  nvim = {
+    groups = {
+      git_add = "leaf",
+      git_change = "rose",
+      ok = "leaf",
+      h2 = "leaf",
+      h6 = "foam",
+    },
+    highlights = function(p)
+      local kw = { fg = p.text, bold = styles.bold }
+      local ty = { fg = "#c4c6cd", bold = styles.bold } -- NvimLightGrey3
+      return {
+        -- nvim default: strings green, Special/escapes cyan
+        String = { fg = p.leaf },
+        Character = { fg = p.leaf },
+        Special = { fg = p.rose },
+        ["@string.escape"] = { fg = p.rose },
+        ["@markup.raw.markdown_inline"] = { fg = p.leaf },
+        ["@function.method.call"] = { fg = p.rose },
+        -- nvim default Search uses NvimDarkYellow
+        Search = { fg = p.text, bg = "#6b5300" },
+        CurSearch = { fg = p._nc, bg = p.gold },
+
+        -- nvim default: keywords bold + text color, little else bold
+        Statement = kw,
+        Keyword = kw,
+        Conditional = kw,
+        Repeat = kw,
+        Include = { fg = p.text },
+        Exception = kw,
+        Define = kw,
+        PreCondit = kw,
+        ["@keyword.operator"] = kw,
+        ["@keyword.import"] = { fg = p.text },
+        ["@keyword.storage"] = kw,
+        ["@keyword.repeat"] = kw,
+        ["@keyword.return"] = kw,
+        ["@keyword.debug"] = kw,
+        ["@keyword.exception"] = kw,
+        ["@keyword.conditional"] = kw,
+        ["@keyword.conditional.ternary"] = kw,
+        ["@keyword.directive"] = kw,
+        ["@keyword.directive.define"] = kw,
+
+        ["@variable.builtin"] = { fg = p.love, italic = styles.italic },
+        ["@variable.parameter.builtin"] = { fg = p.iris, italic = styles.italic },
+        Boolean = { fg = p.gold },
+        ["@constant.builtin"] = { fg = p.gold, bold = styles.bold },
+        ["@module.builtin"] = { fg = p.text },
+        -- types: bold + text color too, so they stand apart from variables
+        Type = ty,
+        StorageClass = ty,
+        Structure = ty,
+        ["@type"] = ty,
+        ["@type.builtin"] = ty,
+        ["@attribute.builtin"] = { fg = p.iris },
+        ["@function.builtin"] = { fg = p.rose },
+
+        -- nvim default: colorcolumn + statuslines
+        ColorColumn = { bg = "#4f5258" }, -- NvimDarkGrey4
+        StatusLine = { fg = p.text, bg = "#4f5258" }, -- NvimLightGrey2 on NvimDarkGrey4
+        StatusLineNC = { fg = "#c4c6cd", bg = "#2c2e33" }, -- NvimLightGrey3 on NvimDarkGrey3
+        StatusLineTerm = { link = "StatusLine" },
+        StatusLineTermNC = { link = "StatusLineNC" },
+      }
+    end,
+  },
+}
+local overrides = palette_overrides[palette_name] or {}
 
 local utilities = {}
 local color_cache = {}
@@ -147,7 +246,7 @@ end
 local function set_highlights()
 
   local groups = {}
-  for group, color in pairs(options_groups) do
+  for group, color in pairs(vim.tbl_extend("force", options_groups, overrides.groups or {})) do
     groups[group] = utilities.parse_color(color)
   end
 
@@ -680,6 +779,11 @@ local function set_highlights()
       highlights[group] = highlight
     end
   end
+  if overrides.highlights then
+    for group, highlight in pairs(overrides.highlights(palette)) do
+      highlights[group] = highlight
+    end
+  end
 
   for group, highlight in pairs(highlights) do
     if highlight.blend ~= nil and (highlight.blend >= 0 and highlight.blend <= 100) and highlight.bg ~= nil then
@@ -698,7 +802,19 @@ local function set_highlights()
 
 end
 
-function M.colorscheme()
+---@param name? string Palette name (defaults to the current one)
+function M.colorscheme(name)
+  name = name or palette_name
+  if not palettes[name] then
+    vim.notify("Unknown palette: " .. name, vim.log.levels.ERROR)
+    return
+  end
+
+  palette_name = name
+  palette = palettes[name]
+  overrides = palette_overrides[name] or {}
+  for k in pairs(color_cache) do color_cache[k] = nil end
+  for k in pairs(blend_cache) do blend_cache[k] = nil end
 
   vim.opt.termguicolors = true
   if vim.g.colors_name then
@@ -712,5 +828,27 @@ function M.colorscheme()
 
   set_highlights()
 end
+
+function M.palettes()
+  local names = vim.tbl_keys(palettes)
+  table.sort(names)
+  return names
+end
+
+vim.api.nvim_create_user_command("Palette", function(opts)
+  if opts.args == "" then
+    print("Current palette: " .. palette_name)
+  else
+    M.colorscheme(opts.args)
+  end
+end, {
+  nargs = "?",
+  desc = "Switch color palette",
+  complete = function(arg_lead)
+    return vim.tbl_filter(function(n)
+      return vim.startswith(n, arg_lead)
+    end, M.palettes())
+  end,
+})
 
 return M
